@@ -80,24 +80,25 @@ jobs:
             fi
             exit 0
           fi
-          # WHY: GitHub prepares the proposed merge in the background.
           # REQ: Check the exact merge of this proposal with the current main.
-          for _ in 1 2 3 4 5 6; do
-            git fetch --quiet origin \
-              "+refs/heads/main:refs/trusted/main" \
-              "+refs/pull/$NUMBER/merge:refs/proposed/merge" || true
-            main=$(git rev-parse --verify --quiet refs/trusted/main || true)
-            first=$(git rev-parse --verify --quiet "refs/proposed/merge^1" || true)
-            second=$(git rev-parse --verify --quiet "refs/proposed/merge^2" || true)
-            if [ -n "$main" ] && [ "$first" = "$main" ] && [ "$second" = "$PROPOSED" ]; then
-              echo "head=refs/proposed/merge" >> "$GITHUB_OUTPUT"
-              echo "base=$main" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::No current merge of this proposal with main. Resolve conflicts, then run the check again."
-          exit 1
+          # WHY: Compute the merge here. The merge GitHub prepares can be out of date.
+          # OBS: This writes Git objects only. No proposed file reaches the working tree.
+          git fetch --quiet origin \
+            "+refs/heads/main:refs/trusted/main" \
+            "+refs/pull/$NUMBER/head:refs/proposed/head"
+          if [ "$(git rev-parse refs/proposed/head)" != "$PROPOSED" ]; then
+            echo "::error::The proposal changed after this check started. Use the newer check."
+            exit 1
+          fi
+          main=$(git rev-parse refs/trusted/main)
+          if ! tree=$(git merge-tree --write-tree "$main" "$PROPOSED"); then
+            echo "::error::The proposal conflicts with main. Resolve the conflicts, then push again."
+            exit 1
+          fi
+          merge=$(git -c user.name="record-integrity" -c user.email="record-integrity@example.invalid" \
+            commit-tree "$tree" -p "$main" -p "$PROPOSED" -m "Proposed merge")
+          echo "head=$merge" >> "$GITHUB_OUTPUT"
+          echo "base=$main" >> "$GITHUB_OUTPUT"
 
       - name: B2) Check record integrity
         env:
