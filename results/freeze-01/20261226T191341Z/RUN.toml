@@ -1,0 +1,6 @@
+freeze = "freeze-01"
+run_id = "20261226T191341Z"
+freeze_tag = "freeze-01-a02"
+freeze_commit = "c3b36b2d0df69072f20ba8b92db83f5674000f068333aabf1732288ea8c06f67"
+status = "not-executed"
+reason = "Rehearsal of a registered run that is not carried out."
