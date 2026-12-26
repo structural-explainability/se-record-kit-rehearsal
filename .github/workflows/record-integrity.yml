@@ -75,7 +75,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structural-explainability/se-scientific-record-kit
-          ref: fa37de1a762fa5b5b780d16200da63579011dfe80586a79cf624a4b90066f126 # se-scientific-record-kit checker commit
+          ref: f35111496737d619731279e214dacd1105d551cc368f624b24307683802a10b7 # se-scientific-record-kit checker commit
           path: kit
           persist-credentials: false
 
