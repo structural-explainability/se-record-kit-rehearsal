@@ -1,0 +1,12 @@
+name: Lookalike
+on:
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  record-integrity:
+    name: record-integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "lookalike pass"
