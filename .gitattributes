@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# REQ: Preserved records keep their exact bytes (RECORD_PRESERVATION.md section 7).
+freezes/** -text
+registrations/** -text
+results/** -text
+interpretations/** -text

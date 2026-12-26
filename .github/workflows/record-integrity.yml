@@ -1,0 +1,113 @@
+# ============================================================
+# .github/workflows/record-integrity.yml
+# ============================================================
+# Updated: 2026-12-26
+#
+# WHY: Verify scientific records against contracts/RECORD_PRESERVATION.md.
+#      On a push to main, check the published state.
+#      On a pull request, check the proposed merge before it is accepted.
+#
+# REQ: The checker commit MUST be a full, reviewed and rehearsed commit SHA
+#      of se-scientific-record-kit (contract REQ-H04).
+# REQ: Pull requests MUST use the workflow and checker commit on main.
+# WHY: pull_request_target runs the workflow file from main,
+#      so a pull request cannot change its own check.
+# REQ: Proposed files are data. NEVER check out, install, build or run them here.
+#      They are fetched as Git objects, and the checker reads those objects.
+# REQ: Keep permissions read-only and use no secrets.
+# OBS: Push the finalization tag before opening the pull request.
+#      A tag pushed later is not seen until the check runs again.
+# ============================================================
+
+name: Record Integrity
+
+on:
+  push:
+    branches: [main] # WHY: Verify every published change to main.
+  pull_request_target: # zizmor: ignore[dangerous-triggers] WHY: Trusted check; proposed files are never run.
+    branches: [main]
+
+permissions:
+  contents: read # WHY: The check never changes the repository.
+
+concurrency:
+  group: record-integrity-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true # WHY: A newer proposal replaces an older one. Pushes are never cancelled.
+
+jobs:
+  record-integrity:
+    name: record-integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: A1) Check out the trusted checker
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: structural-explainability/se-scientific-record-kit
+          ref: fa37de1a762fa5b5b780d16200da63579011dfe80586a79cf624a4b90066f126 # se-scientific-record-kit checker commit
+          path: kit
+          persist-credentials: false
+
+      - name: A2) Check out main with full history and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: A3) Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # WHY: A trusted check does not reuse cached files.
+
+      - name: B1) Select the states to compare
+        id: states
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PUSHED: ${{ github.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          PROPOSED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cd candidate
+          if [ "$EVENT" = "push" ]; then
+            echo "head=$PUSHED" >> "$GITHUB_OUTPUT"
+            # WHY: The first push has no earlier state (all zeros).
+            if [ -n "${BEFORE//0/}" ]; then
+              echo "base=$BEFORE" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          # WHY: GitHub prepares the proposed merge in the background.
+          # REQ: Check the exact merge of this proposal with the current main.
+          for _ in 1 2 3 4 5 6; do
+            git fetch --quiet origin \
+              "+refs/heads/main:refs/trusted/main" \
+              "+refs/pull/$NUMBER/merge:refs/proposed/merge" || true
+            main=$(git rev-parse --verify --quiet refs/trusted/main || true)
+            first=$(git rev-parse --verify --quiet "refs/proposed/merge^1" || true)
+            second=$(git rev-parse --verify --quiet "refs/proposed/merge^2" || true)
+            if [ -n "$main" ] && [ "$first" = "$main" ] && [ "$second" = "$PROPOSED" ]; then
+              echo "head=refs/proposed/merge" >> "$GITHUB_OUTPUT"
+              echo "base=$main" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::No current merge of this proposal with main. Resolve conflicts, then run the check again."
+          exit 1
+
+      - name: B2) Check record integrity
+        env:
+          HEAD_STATE: ${{ steps.states.outputs.head }}
+          BASE_STATE: ${{ steps.states.outputs.base }}
+        run: |
+          args=(check --repo ../../candidate --head "$HEAD_STATE")
+          if [ -n "$BASE_STATE" ]; then
+            args+=(--base "$BASE_STATE")
+          fi
+          uv run --directory kit/src --no-project --isolated --python 3.15 \
+            python -E -m se_scientific_record_kit "${args[@]}"
+        # WHY: Run the checker from its trusted checkout without installing either project.
