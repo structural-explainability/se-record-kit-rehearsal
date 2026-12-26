@@ -7,14 +7,44 @@
 #      On a push to main, check the published state.
 #      On a pull request, check the proposed merge before it is accepted.
 #
+# ============================================================
+# === WHY THIS WORKFLOW USES pull_request_target ===
+# ============================================================
+#
+# WHY: A pull request must not be able to change its own check.
+#      With pull_request, GitHub runs the workflow file from the pull request,
+#      so a proposal could weaken the check that judges it.
+#      With pull_request_target, GitHub runs the workflow file from main.
+#      Contract REQ-H04 requires the trusted one.
+#
+# WHY: GitHub blocks pull_request_target in public repositories by default,
+#      because it is dangerous when a workflow runs proposed code
+#      while holding secrets or write access.
+#      This workflow does neither, which keeps the risk low:
+#
+#      - It never runs proposed files. It fetches them as Git objects,
+#        and the checker only reads those objects.
+#      - It never checks out proposed files into the working tree.
+#      - Its token can only read this repository's contents.
+#      - It uses no secrets and no cache.
+#      - Its checker and actions are selected by full commit SHA.
+#
+# REQ: Keep every point above true. The low risk depends on them.
+#      NEVER check out, install, build or run proposed files here.
+#      NEVER add secrets or write permissions here.
+#
+# REQ: Allow the trigger for this file only, with TWO Actions policies
+#      (Settings / Actions / Policies):
+#      1. this file: allow push and pull_request_target;
+#      2. all other workflows: allow the events they need,
+#         without pull_request_target.
+# WHY: In rehearsal, the first policy alone also let another workflow
+#      use the trigger. The second policy blocks it again.
+#
 # REQ: The checker commit MUST be a full, reviewed and rehearsed commit SHA
 #      of se-scientific-record-kit (contract REQ-H04).
-# REQ: Pull requests MUST use the workflow and checker commit on main.
-# WHY: pull_request_target runs the workflow file from main,
-#      so a pull request cannot change its own check.
-# REQ: Proposed files are data. NEVER check out, install, build or run them here.
-#      They are fetched as Git objects, and the checker reads those objects.
-# REQ: Keep permissions read-only and use no secrets.
+# ============================================================
+#
 # OBS: Push the finalization tag before opening the pull request.
 #      A tag pushed later is not seen until the check runs again.
 # ============================================================
@@ -24,7 +54,7 @@ name: Record Integrity
 on:
   push:
     branches: [main] # WHY: Verify every published change to main.
-  pull_request_target: # zizmor: ignore[dangerous-triggers] WHY: Trusted check; proposed files are never run.
+  pull_request_target: # zizmor: ignore[dangerous-triggers] WHY: Runs the check from main; see the explanation above.
     branches: [main]
 
 permissions:
